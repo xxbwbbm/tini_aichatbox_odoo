@@ -41,7 +41,7 @@ python bot/bot.py ask "tuần này bánh nào bán chạy nhất?"
 python bot/bot.py             # run the bot
 ```
 
-On Windows, double-click `run_bot.bat`. Vietnamese setup guide: [docs/huong-dan-cai-dat.md](docs/huong-dan-cai-dat.md).
+On Windows, double-click `run_bot.bat`. To run 24/7 on a server with Docker, see [deploy/README.md](deploy/README.md). Vietnamese setup guide: [docs/huong-dan-cai-dat.md](docs/huong-dan-cai-dat.md).
 
 ## Project layout
 
@@ -51,6 +51,7 @@ evals/    evaluation set and scoring scripts        (phase 2)
 logs/     local SQLite usage logs, not committed    (phase 1)
 tests/    automated tests                           (phase 4)
 docs/     guides, diagrams, screenshots
+deploy/   VPS deployment: docker compose (Postgres + Odoo + bot)
 ```
 
 ## Roadmap

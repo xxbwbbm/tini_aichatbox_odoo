@@ -1,0 +1,15 @@
+# OPTIONAL (kept for later): also run the Telegram bot in Docker next to the local Odoo.
+# Not used by default. To enable:
+#   docker compose -f docker-compose.yml -f docker-compose.bot.yml up -d --build
+# Stop any bot started with run_bot.bat first (one Telegram token = one running bot).
+services:
+  bot:
+    build: ..
+    depends_on:
+      - odoo
+    env_file: ../.env
+    environment:
+      ODOO_URL: http://odoo:8069
+    volumes:
+      - ../logs:/app/logs
+    restart: unless-stopped
