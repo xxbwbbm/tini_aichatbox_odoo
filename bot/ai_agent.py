@@ -4,6 +4,9 @@ AI layer: free-text questions -> LLM with tool calling -> read-only Odoo data ->
 Uses the OpenAI-compatible Chat Completions format, so it works with DeepSeek
 (default), OpenAI, Gemini's OpenAI endpoint, etc. Switch provider in .env:
     AI_BASE_URL, AI_API_KEY, AI_MODEL
+Providers that only expose the OpenAI Responses API (/v1/responses) are supported
+with AI_API_STYLE=responses. Internally the agent always works with Chat
+Completions-style messages; _chat() converts to/from the Responses format.
 """
 
 import os
@@ -28,6 +31,10 @@ COOLDOWN_SECONDS = 600   # skip an overloaded model for 10 minutes
 _busy_until = {}         # model -> timestamp
 MAX_TOOL_ROUNDS = 5      # safety limit on tool-call loops per question
 HISTORY_TURNS = 10       # messages kept per chat for follow-up questions
+# "chat" = POST /chat/completions (default), "responses" = POST /responses
+AI_API_STYLE = os.environ.get("AI_API_STYLE", "chat").strip().lower()
+if AI_API_STYLE not in ("chat", "responses"):
+    raise ValueError("AI_API_STYLE must be 'chat' or 'responses'")
 
 SYSTEM_PROMPT = """Bạn là trợ lý quản lý của tiệm Bánh ngon Tini, trả lời bằng tiếng Việt, ngắn gọn, rõ ràng.
 - Hôm nay là {today}. Múi giờ Việt Nam.
@@ -78,6 +85,72 @@ def enabled():
     return bool(AI_API_KEY)
 
 
+# ------------------------------------------- Responses API adapter ---
+
+def _responses_tools(tools):
+    """Chat tools {"type":"function","function":{...}} -> Responses flat format."""
+    out = []
+    for t in tools or []:
+        f = t["function"]
+        out.append({"type": "function", "name": f["name"],
+                    "description": f.get("description", ""),
+                    "parameters": f.get("parameters", {"type": "object", "properties": {}})})
+    return out
+
+
+def _responses_body(model, messages, tools=None):
+    """Chat Completions-style messages -> Responses API request body."""
+    instructions, items = [], []
+    for m in messages:
+        role = m.get("role")
+        if role == "system":
+            instructions.append(m.get("content") or "")
+        elif role == "tool":
+            items.append({"type": "function_call_output",
+                          "call_id": m["tool_call_id"],
+                          "output": m.get("content") or ""})
+        elif role == "assistant":
+            if m.get("content"):
+                items.append({"role": "assistant", "content": m["content"]})
+            for c in m.get("tool_calls") or []:
+                # no "id" field on purpose: ids would require the matching reasoning items
+                items.append({"type": "function_call", "call_id": c["id"],
+                              "name": c["function"]["name"],
+                              "arguments": c["function"].get("arguments") or "{}"})
+        else:  # user
+            items.append({"role": "user", "content": m.get("content") or ""})
+    # reasoning models reject "temperature", so it is not sent here
+    body = {"model": model, "input": items, "store": False}
+    if instructions:
+        body["instructions"] = "\n\n".join(instructions)
+    if tools:
+        body["tools"] = _responses_tools(tools)
+    return body
+
+
+def _responses_to_message(data):
+    """Responses API result -> Chat Completions-style assistant message."""
+    texts, calls = [], []
+    for item in data.get("output") or []:
+        kind = item.get("type")
+        if kind == "message":
+            for part in item.get("content") or []:
+                if part.get("type") in ("output_text", "text") and part.get("text"):
+                    texts.append(part["text"])
+        elif kind == "function_call":
+            calls.append({"id": item.get("call_id") or item.get("id") or item.get("name"),
+                          "type": "function",
+                          "function": {"name": item["name"],
+                                       "arguments": item.get("arguments") or "{}"}})
+        # "reasoning" and other item types are ignored
+    if not texts and data.get("output_text"):
+        texts.append(data["output_text"])
+    msg = {"role": "assistant", "content": "\n".join(texts) or None}
+    if calls:
+        msg["tool_calls"] = calls
+    return msg
+
+
 def _chat(messages, tools=None):
     """Call the chat API; retry temporary errors, then fall back to the next model."""
     last_error = None
@@ -85,23 +158,30 @@ def _chat(messages, tools=None):
     # models not in cooldown first; if all are cooling down, still try them all
     models = [m for m in AI_MODELS if _busy_until.get(m, 0) <= now] or AI_MODELS
     for model in models:
-        body = {"model": model, "messages": messages, "temperature": 0.3}
-        if tools:
-            body["tools"] = tools
+        if AI_API_STYLE == "responses":
+            url, body = f"{AI_BASE_URL}/responses", _responses_body(model, messages, tools)
+        else:
+            url = f"{AI_BASE_URL}/chat/completions"
+            body = {"model": model, "messages": messages, "temperature": 0.3}
+            if tools:
+                body["tools"] = tools
         for attempt in range(max(1, AI_RETRIES)):
             try:
                 r = requests.post(
-                    f"{AI_BASE_URL}/chat/completions",
+                    url,
                     json=body,
                     headers={"Authorization": f"Bearer {AI_API_KEY}"},
-                    timeout=90,
+                    timeout=120,
                 )
             except requests.RequestException as e:   # network hiccup -> retry
                 last_error = str(e)
                 time.sleep(1)
                 continue
             if r.status_code < 400:
-                return r.json()["choices"][0]["message"]
+                data = r.json()
+                if AI_API_STYLE == "responses":
+                    return _responses_to_message(data)
+                return data["choices"][0]["message"]
             last_error = f"{model} -> HTTP {r.status_code}: {r.text[:200]}"
             if r.status_code not in RETRY_STATUS:
                 raise RuntimeError(f"AI API error {last_error}")   # 400/401/404: retrying won't help

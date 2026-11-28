@@ -24,6 +24,10 @@ On the server add a database password to `.env`:
 ```bash
 echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)" >> ~/tini_aichatbox_odoo/.env
 ```
+Compose reads `${VARS}` from the folder of the compose file, so link the root `.env` there once:
+```bash
+ln -s ../.env ~/tini_aichatbox_odoo/deploy/.env
+```
 
 ## 4. Start the stack
 ```bash
