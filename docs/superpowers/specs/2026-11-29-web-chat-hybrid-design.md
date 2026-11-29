@@ -43,7 +43,7 @@ Chọn cách 1 theo yêu cầu bám cấu trúc và cấu hình của folder.
 |---|---|
 | `bot/web_chat.py` (mới) | Vòng lặp: giữ bot online, đọc tin mới của khách, đăng câu trả lời |
 | `bot/faq.py` (mới) | Nhận diện câu cố định và dựng câu trả lời; không phụ thuộc mạng |
-| `bot/odoo_data.py` | Thêm hàm danh mục công khai: món **đang đăng bán**, giá, số bán được |
+| `bot/odoo_data.py` | Thêm đăng nhập bằng mật khẩu cho bot web (không cần khóa API) và hàm danh mục công khai: món **đang đăng bán**, giá, số bán được |
 | `bot/ai_agent.py` | Dùng lại phần gọi AI (thử lại, model dự phòng, `chat`/`responses`) với lời nhắc riêng cho khách, **không** đưa công cụ của chủ tiệm |
 | `tests/test_faq.py` (mới) | Test chạy không cần Odoo và không cần mạng |
 | `.env.web.example` (mới), `.gitignore` | Mẫu cấu hình; thêm ngoại lệ `!.env.web.example` vì `.env.*` đang bị bỏ qua |
@@ -54,8 +54,8 @@ Chọn cách 1 theo yêu cầu bám cấu trúc và cấu hình của folder.
 | Biến | Ý nghĩa |
 |---|---|
 | `ODOO_URL`, `ODOO_DB` | Như `.env.example`; trong Docker `ODOO_URL=http://odoo:8069` |
-| `ODOO_LOGIN`, `ODOO_API_KEY` | Của tài khoản bot web |
-| `ODOO_BOT_PASSWORD` (mới) | Mật khẩu tài khoản bot web, dùng để giữ trạng thái online |
+| `ODOO_LOGIN` | Tên đăng nhập của tài khoản bot web |
+| `ODOO_BOT_PASSWORD` (mới) | Mật khẩu tài khoản đó; một phiên đăng nhập dùng cho cả giữ online, đọc dữ liệu và đăng tin |
 | `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL`, `AI_API_STYLE` | Như `.env.example`; nên dùng khóa riêng để không chung hạn mức với bot Telegram |
 | `TIMEZONE` | Như `.env.example` |
 
@@ -90,8 +90,9 @@ Không nhận ra tên món hoặc câu có ý khác ngoài mẫu thì chuyển s
 
 ## Việc chủ hệ thống tự làm
 
-1. Tạo tài khoản Odoo cho bot (người dùng nội bộ, quyền Live Chat, đọc được sản phẩm và tồn kho)
-   và đặt mật khẩu.
+1. Tạo tài khoản Odoo cho bot (vai trò User, Trò chuyện trực tiếp: Người dùng, không bật xác thực
+   hai yếu tố) và đặt mật khẩu. Không dùng khóa API vì khóa của tài khoản thường hết hạn sau
+   tối đa 90 ngày.
 2. Thêm tài khoản đó làm người trực kênh live chat của website.
 3. Tạo `.env.web` trên máy chủ và điền giá trị.
 
@@ -114,7 +115,8 @@ Gỡ: dừng container `webchat`, bỏ tài khoản bot khỏi kênh.
 
 - Giữ bot online từ bên ngoài mới đọc từ mã nguồn Odoo trên máy phát triển, chưa chạy thử.
   **Thử phần này đầu tiên**; nếu không được thì quay lại bàn cách 2.
-- Chưa xác định quyền tối thiểu để tài khoản bot đọc được tồn kho.
+- Người dùng nội bộ đọc được sản phẩm và tồn (`stock.quant`); chưa thử số bán được có đòi thêm
+  quyền Tồn kho hay không.
 - Chưa rõ sau khi dịch vụ dừng, Odoo còn hiện bot online bao lâu.
 
 ## Người làm tự quyết
