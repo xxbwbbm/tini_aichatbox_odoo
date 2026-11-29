@@ -19,8 +19,13 @@ Câu không có mẫu được gửi tới một API AI.
 
 ## Ràng buộc
 
-- Odoo 20 Community, dùng live chat có sẵn của website.
+- Odoo 20 Community (`20.0-20261123`), dùng live chat có sẵn của website.
 - API tương thích OpenAI, kiểu `chat/completions` hoặc `responses` như `bot/ai_agent.py`.
+- Máy chủ chạy Docker Compose của repo này (`deploy/docker-compose.yml` cùng
+  `deploy/docker-compose.web.yml` cho Caddy), 2 CPU, 3,8 GB RAM, Odoo không đặt `workers`.
+- `/mnt/extra-addons` trong container Odoo đang trống và chưa nối với thư mục nào của repo.
+- `.env` trên máy chủ đã có khóa và cấu hình AI (endpoint Gemini) mà bot Telegram đang dùng.
+- `deploy/Caddyfile` và `deploy/docker-compose.web.yml` mới chỉ có trên máy chủ, chưa có trong git.
 
 ## Các cách đã cân nhắc
 
@@ -60,14 +65,22 @@ Không nhận ra tên món hoặc câu có ý khác ngoài mẫu thì chuyển s
   và câu của khách (tối đa 500 ký tự). Không dùng tool calling vì danh mục đủ nhỏ để gửi một lần.
 - Chờ tối đa 15 giây. Tối đa 10 lần gọi cho mỗi cuộc chat. Hạn mức theo ngày đặt ở nhà cung cấp API.
 - Câu trả lời được đăng dưới dạng văn bản thuần.
-- Cấu hình trong Odoo (Cài đặt > Kỹ thuật > Tham số hệ thống): `tini_chatbot.api_url`,
-  `tini_chatbot.api_key`, `tini_chatbot.model`, `tini_chatbot.api_style`.
-  Chủ hệ thống tự nhập khóa.
+- Cấu hình lấy từ biến môi trường `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL`, `AI_API_STYLE`
+  (danh sách model dự phòng như bot Telegram). Compose chuyển chúng từ `.env` sẵn có vào
+  container Odoo, nên không phải nhập khóa lần nữa.
+- Dùng chung khóa nghĩa là dùng chung hạn mức với bot Telegram. Gói miễn phí có giới hạn
+  và nhà cung cấp có thể dùng nội dung gửi lên để cải thiện sản phẩm.
 
 ## Triển khai và gỡ
 
-Sao lưu database → chép module lên máy chủ → khởi động lại Odoo → cài module →
-gắn kịch bản vào kênh live chat của website → thử như khách.
+1. Đưa `deploy/Caddyfile` và `deploy/docker-compose.web.yml` từ máy chủ vào git.
+2. Trong compose, thêm cho dịch vụ Odoo: nối `../odoo-local/addons` vào `/mnt/extra-addons`
+   (chỉ đọc) và bốn biến môi trường ở trên.
+3. Sao lưu database và filestore.
+4. `git pull` trên máy chủ (hai file ở bước 1 đang là file chưa theo dõi, cần xử lý trước khi pull).
+5. Tạo lại container Odoo (website gián đoạn ngắn), cài module.
+6. Gắn kịch bản vào kênh live chat của website, thử như khách.
+
 Gỡ: bỏ kịch bản khỏi kênh, hoặc gỡ module.
 
 ## Kiểm tra
@@ -77,8 +90,8 @@ Gỡ: bỏ kịch bản khỏi kênh, hoặc gỡ module.
 
 ## Chưa chắc
 
-- Cơ chế hỏi liên tục mới đọc từ mã nguồn Odoo bản `20261107`; máy chủ chạy `20261123`; chưa chạy thử.
-- Chưa biết máy chủ chạy Odoo bằng Docker hay cài trực tiếp.
+- Cơ chế hỏi liên tục mới đọc từ mã nguồn. Các hàm cần ghi đè có trên máy chủ, nhưng chưa chạy thử.
+- Chưa gọi thử API AI từ container Odoo.
 
 ## Người làm tự quyết
 
