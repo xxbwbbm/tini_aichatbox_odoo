@@ -97,7 +97,8 @@ class Odoo:
         items = {}
         for r in rows:
             it = items.setdefault(r["product_tmpl_id"][0],
-                                  {"name": r["product_tmpl_id"][1], "prices": [], "qty": 0})
+                                  {"name": re.sub(r"^\[[^\]]*\]\s*", "", r["product_tmpl_id"][1]),  # drop "[FP-...]"
+                                   "prices": [], "qty": 0})
             it["prices"].append(r["lst_price"])
             it["qty"] += max(free.get(r["id"], 0), 0)
         return list(items.values())
