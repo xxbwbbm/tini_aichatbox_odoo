@@ -16,6 +16,7 @@ import logging
 import os
 import re
 import time
+from datetime import datetime, timezone
 
 import requests
 
@@ -82,13 +83,23 @@ class Odoo:
         """Published products grouped by template: name, prices of its variants, sellable qty."""
         rows = self.kw("product.product", "search_read",
                        [[["product_tmpl_id.website_published", "=", True], ["sale_ok", "=", True]]],
-                       fields=["product_tmpl_id", "lst_price", "free_qty"])
+                       fields=["product_tmpl_id", "lst_price"])
+        # free_qty needs Inventory rights; quants are readable by any internal user.
+        # Sellable = on hand - reserved, in internal locations, lots not expired (as the website does).
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        free = {}
+        for q in self.kw("stock.quant", "search_read", [[
+                ["product_id", "in", [r["id"] for r in rows]], ["location_id.usage", "=", "internal"],
+                "|", ["expiration_date", "=", False], ["expiration_date", ">", now]]],
+                fields=["product_id", "quantity", "reserved_quantity"]):
+            pid = q["product_id"][0]
+            free[pid] = free.get(pid, 0) + q["quantity"] - q["reserved_quantity"]
         items = {}
         for r in rows:
             it = items.setdefault(r["product_tmpl_id"][0],
                                   {"name": r["product_tmpl_id"][1], "prices": [], "qty": 0})
             it["prices"].append(r["lst_price"])
-            it["qty"] += max(r["free_qty"], 0)
+            it["qty"] += max(free.get(r["id"], 0), 0)
         return list(items.values())
 
     def new_messages(self, after_id):
