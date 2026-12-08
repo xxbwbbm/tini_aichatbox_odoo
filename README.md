@@ -25,10 +25,10 @@ flowchart LR
 
 | Feature | Details |
 |---|---|
-| Tool calling | 4 read-only tools: `expiring_lots`, `cashflow`, `top_products`, `stock_levels` |
-| Provider-agnostic | Any OpenAI-compatible endpoint; switch provider by editing 3 lines of `.env` |
+| Tool calling | 9 read-only tools: `expiring_lots`, `cashflow`, `top_products`, `stock_levels`, `list_orders` (sale / POS / purchase / manufacturing orders with status), `order_detail`, `refunds` (POS refunds, credit notes, stock returns), `menu` (POS / website products), `customer_info` |
+| Provider-agnostic | Any OpenAI-compatible endpoint (Chat Completions or Responses API); switch provider in `.env` |
 | Resilience | Retry, fallback model list, 10-minute cooldown for overloaded models |
-| Safety | AI has no write tool; only whitelisted Telegram chat ids get answers; no customer PII sent to the LLM |
+| Safety | AI has no write tool; only whitelisted Telegram chat ids get answers; customer lookup returns name, tier, points and order stats only (phone/email are search keys, never sent to the LLM) |
 | Commands | `/hethan` (expiry), `/thuchi` (cash flow), `/baocao` (full report + AI insight), `/xoa` (reset history) |
 
 ## Quick start

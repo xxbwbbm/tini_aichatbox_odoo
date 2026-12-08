@@ -29,7 +29,7 @@ RETRY_STATUS = {429, 500, 502, 503, 504}
 AI_RETRIES = int(os.environ.get("AI_RETRIES", "1"))  # tries per model before moving on
 COOLDOWN_SECONDS = 600   # skip an overloaded model for 10 minutes
 _busy_until = {}         # model -> timestamp
-MAX_TOOL_ROUNDS = 5      # safety limit on tool-call loops per question
+MAX_TOOL_ROUNDS = 6      # safety limit on tool-call loops per question
 HISTORY_TURNS = 10       # messages kept per chat for follow-up questions
 # "chat" = POST /chat/completions (default), "responses" = POST /responses
 AI_API_STYLE = os.environ.get("AI_API_STYLE", "chat").strip().lower()
@@ -42,6 +42,8 @@ SYSTEM_PROMPT = """Bạn là trợ lý quản lý của tiệm Bánh ngon Tini, 
 - Bạn chỉ có quyền ĐỌC dữ liệu, không thể sửa, tạo hay xóa gì trong Odoo.
 - Tiền tệ là VND, viết dạng 1.250.000đ.
 - Khi phù hợp, đưa ra 1-2 gợi ý hành động ngắn (ví dụ: ưu tiên dùng lô sắp hết hạn, nhập thêm hàng sắp hết).
+- Hỏi về đơn hàng/trạng thái dùng list_orders; hỏi một đơn cụ thể dùng order_detail; hoàn/trả hàng dùng refunds; menu/giá dùng menu; khách hàng dùng customer_info.
+- Danh sách dài thì tóm tắt (đếm theo trạng thái, nêu vài đơn tiêu biểu), không liệt kê hết.
 - Định dạng cho Telegram: dùng <b>đậm</b> và gạch đầu dòng "•", không dùng Markdown (** hay #)."""
 
 # Tool schemas (OpenAI function-calling format) -> python functions in odoo_data
@@ -70,12 +72,63 @@ TOOLS = [
         "parameters": {"type": "object", "properties": {
             "keyword": {"type": "string", "description": "Từ khóa tên sản phẩm, ví dụ 'sữa'"},
             "max_qty": {"type": "number", "description": "Chỉ lấy sản phẩm có tồn <= số này"}}}}},
+    {"type": "function", "function": {
+        "name": "list_orders",
+        "description": ("Danh sách đơn hàng kèm trạng thái và số lượng theo trạng thái. "
+                        "kind: sale = đơn bán/báo giá (website, bán hàng), pos = đơn tại quầy POS, "
+                        "purchase = đơn mua nhà cung cấp, mrp = lệnh sản xuất bánh, all = sale + pos. "
+                        "Mặc định 7 ngày gần nhất."),
+        "parameters": {"type": "object", "properties": {
+            "kind": {"type": "string", "enum": ["all", "sale", "pos", "purchase", "mrp"]},
+            "state": {"type": "string", "description": (
+                "Lọc trạng thái (mã Odoo). sale: draft, sent, sale, cancel. "
+                "pos: draft, paid, done, invoiced, cancel. purchase: draft, sent, to approve, purchase, cancel. "
+                "mrp: draft, confirmed, progress, to_close, done, cancel.")},
+            "date_from": {"type": "string", "description": "YYYY-MM-DD"},
+            "date_to": {"type": "string", "description": "YYYY-MM-DD"},
+            "keyword": {"type": "string", "description": "Mã đơn hoặc tên khách/nhà cung cấp/sản phẩm"},
+            "limit": {"type": "integer", "description": "Số đơn tối đa mỗi loại, mặc định 20"}}}}},
+    {"type": "function", "function": {
+        "name": "order_detail",
+        "description": ("Chi tiết một chứng từ theo mã: đơn bán (S00012), đơn POS, đơn mua (P00003), "
+                        "lệnh sản xuất (WH/MO/00016), hóa đơn/hoàn tiền (INV/..., RINV/...). "
+                        "Trả về trạng thái, khách, tổng tiền và từng dòng sản phẩm."),
+        "parameters": {"type": "object", "required": ["reference"], "properties": {
+            "reference": {"type": "string", "description": "Mã chứng từ hoặc một phần của mã"}}}}},
+    {"type": "function", "function": {
+        "name": "refunds",
+        "description": ("Đơn hoàn/trả hàng: đơn hoàn tiền tại POS, hóa đơn hoàn tiền (credit note) "
+                        "và phiếu trả hàng trong kho. Mặc định 30 ngày gần nhất."),
+        "parameters": {"type": "object", "properties": {
+            "date_from": {"type": "string", "description": "YYYY-MM-DD"},
+            "date_to": {"type": "string", "description": "YYYY-MM-DD"},
+            "limit": {"type": "integer", "description": "Số dòng tối đa mỗi loại, mặc định 20"}}}}},
+    {"type": "function", "function": {
+        "name": "menu",
+        "description": ("Menu sản phẩm đang bán: giá niêm yết, nhóm hàng POS/website, tồn kho. "
+                        "channel: pos = bán tại quầy, website = cửa hàng online, all = tất cả."),
+        "parameters": {"type": "object", "properties": {
+            "channel": {"type": "string", "enum": ["all", "pos", "website"]},
+            "keyword": {"type": "string", "description": "Từ khóa tên sản phẩm"},
+            "category": {"type": "string", "description": "Tên (một phần) nhóm hàng, ví dụ 'bánh mì'"},
+            "limit": {"type": "integer", "description": "Số sản phẩm tối đa, mặc định 40"}}}}},
+    {"type": "function", "function": {
+        "name": "customer_info",
+        "description": ("Tra cứu khách hàng theo tên/số điện thoại/email: hạng thành viên (thẻ), "
+                        "điểm tích lũy, số đơn, tổng chi tiêu, lần mua gần nhất."),
+        "parameters": {"type": "object", "required": ["keyword"], "properties": {
+            "keyword": {"type": "string"}}}}},
 ]
 TOOL_FUNCS = {
     "expiring_lots": odoo_data.expiring_lots,
     "cashflow": odoo_data.cashflow,
     "top_products": odoo_data.top_products,
     "stock_levels": odoo_data.stock_levels,
+    "list_orders": odoo_data.list_orders,
+    "order_detail": odoo_data.order_detail,
+    "refunds": odoo_data.refunds,
+    "menu": odoo_data.menu,
+    "customer_info": odoo_data.customer_info,
 }
 
 _history = {}  # chat_id -> list of user/assistant messages (in memory only)
