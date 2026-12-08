@@ -36,6 +36,19 @@ services:
       - ../logs:/app/logs
     restart: unless-stopped
 
+  # Website live chat bot (bot/web_chat.py). Its own config: .env.web (see .env.web.example).
+  webchat:
+    build: ..
+    command: ["python", "bot/web_chat.py"]
+    depends_on: [odoo]
+    env_file:
+      - path: ../.env.web
+        required: false   # without it only this service fails, the rest of the stack still starts
+    environment:
+      ODOO_URL: http://odoo:8069
+      AI_TIMEOUT: "20"
+    restart: unless-stopped
+
 volumes:
   odoo-db:
   odoo-data:

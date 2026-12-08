@@ -1,6 +1,6 @@
 # Chat trên website: câu cố định trả lời theo mẫu, câu khác gọi API
 
-Ngày 29/11/2026. Trạng thái: **chờ duyệt** (bản 2, thay bản module Odoo). Cỡ: thay đổi nhỏ.
+Ngày 29/11/2026. Trạng thái: **đã duyệt** 08/12/2026 (bản 2, thay bản module Odoo). Cỡ: thay đổi nhỏ.
 
 ## Mục đích
 
