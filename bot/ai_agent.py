@@ -27,6 +27,7 @@ AI_API_KEY = os.environ.get("AI_API_KEY", "")
 AI_MODELS = [m.strip() for m in os.environ.get("AI_MODEL", "deepseek-flash").split(",") if m.strip()]
 RETRY_STATUS = {429, 500, 502, 503, 504}
 AI_RETRIES = int(os.environ.get("AI_RETRIES", "1"))  # tries per model before moving on
+AI_TIMEOUT = int(os.environ.get("AI_TIMEOUT", "120"))  # seconds per request
 COOLDOWN_SECONDS = 600   # skip an overloaded model for 10 minutes
 _busy_until = {}         # model -> timestamp
 MAX_TOOL_ROUNDS = 6      # safety limit on tool-call loops per question
@@ -224,7 +225,7 @@ def _chat(messages, tools=None):
                     url,
                     json=body,
                     headers={"Authorization": f"Bearer {AI_API_KEY}"},
-                    timeout=120,
+                    timeout=AI_TIMEOUT,
                 )
             except requests.RequestException as e:   # network hiccup -> retry
                 last_error = str(e)

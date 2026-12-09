@@ -1,0 +1,18 @@
+services:
+  odoo:
+    command: ["--proxy-mode", "--no-database-list", "--db-filter=^Odoo-Bakery-Master-Data$$"]
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - odoo
+volumes:
+  caddy-data:
+  caddy-config:

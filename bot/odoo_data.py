@@ -19,7 +19,7 @@ log = logging.getLogger("odoo-data")
 ODOO_URL = os.environ["ODOO_URL"].rstrip("/")
 ODOO_DB = os.environ["ODOO_DB"]
 ODOO_LOGIN = os.environ["ODOO_LOGIN"]
-ODOO_API_KEY = os.environ["ODOO_API_KEY"]
+ODOO_API_KEY = os.environ.get("ODOO_API_KEY", "")  # the web chat bot signs in with a password instead
 TZ = ZoneInfo(os.environ.get("TIMEZONE", "Asia/Ho_Chi_Minh"))
 DT_FMT = "%Y-%m-%d %H:%M:%S"
 
