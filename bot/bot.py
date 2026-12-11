@@ -56,6 +56,9 @@ def money(v):
     return f"{v:,.0f}đ".replace(",", ".")
 
 
+EXPIRY_GROUP_OVER = 8  # more lots than this in a section -> one line per product
+
+
 def fmt_expiry(data):
     lots = data["lots"]
     if not lots:
@@ -68,12 +71,29 @@ def fmt_expiry(data):
         tail = f"<b>quá {-l['days_left']} ngày</b>" if l["days_left"] < 0 else f"còn {l['days_left']} ngày"
         return f"• {l['product']}\n   Lô {l['lot']} · SL {l['qty']:g} · HSD {exp} ({tail})"
 
+    def grouped(section):
+        """Many lots -> one line per product (lot count, total qty, worst date) so the alert stays readable."""
+        by_product = {}
+        for l in section:
+            by_product.setdefault(l["product"], []).append(l)
+        rows = []
+        for product, items in sorted(by_product.items(), key=lambda kv: min(i["days_left"] for i in kv[1])):
+            worst = min(i["days_left"] for i in items)
+            qty = sum(i["qty"] for i in items)
+            tail = f"<b>quá tới {-worst} ngày</b>" if worst < 0 else f"sớm nhất còn {worst} ngày"
+            rows.append(f"• {product}: {len(items)} lô · SL {qty:g} ({tail})")
+        return rows
+
+    def body(section):
+        return "\n".join(grouped(section) if len(section) > EXPIRY_GROUP_OVER else map(line, section))
+
     parts = ["⚠️ <b>Hạn sử dụng</b>"]
     if expired:
-        parts.append(f"\n🔴 <b>Đã hết hạn ({len(expired)} lô)</b>\n" + "\n".join(map(line, expired)))
+        parts.append(f"\n🔴 <b>Đã hết hạn ({len(expired)} lô)</b>\n" + body(expired))
     if soon:
-        parts.append(f"\n🟠 <b>Sắp hết hạn trong {data['window_days']} ngày ({len(soon)} lô)</b>\n"
-                     + "\n".join(map(line, soon)))
+        parts.append(f"\n🟠 <b>Sắp hết hạn trong {data['window_days']} ngày ({len(soon)} lô)</b>\n" + body(soon))
+    if expired:
+        parts.append("\n👉 Lô đã hết hạn cần xuất hủy (scrap) để không bán nhầm.")
     return "\n".join(parts)
 
 
@@ -112,9 +132,28 @@ def build_report(with_ai=True):
 
 # ---------------------------------------------------------- telegram ---
 
+def split_message(text, limit=4000):
+    """Split on line breaks (Telegram limit 4096) so no chunk cuts an HTML tag in half."""
+    chunks, cur = [], ""
+    for ln in text.split("\n"):
+        while len(ln) > limit:  # a single very long line: hard cut as a last resort
+            if cur:
+                chunks.append(cur)
+                cur = ""
+            chunks.append(ln[:limit])
+            ln = ln[limit:]
+        if cur and len(cur) + 1 + len(ln) > limit:
+            chunks.append(cur)
+            cur = ln
+        else:
+            cur = f"{cur}\n{ln}" if cur else ln
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
 def tg_send(chat_id, text):
-    for i in range(0, len(text), 4000):  # Telegram limit 4096 chars
-        chunk = text[i:i + 4000]
+    for chunk in split_message(text):
         r = requests.post(f"{TG_API}/sendMessage",
                           json={"chat_id": chat_id, "text": chunk, "parse_mode": "HTML"}, timeout=30)
         if r.status_code == 400:  # AI output with broken HTML -> resend as plain text
