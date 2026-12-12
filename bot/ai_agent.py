@@ -43,7 +43,8 @@ SYSTEM_PROMPT = """Bạn là trợ lý quản lý của tiệm Bánh ngon Tini, 
 - Bạn chỉ có quyền ĐỌC dữ liệu, không thể sửa, tạo hay xóa gì trong Odoo.
 - Tiền tệ là VND, viết dạng 1.250.000đ.
 - Khi phù hợp, đưa ra 1-2 gợi ý hành động ngắn (ví dụ: ưu tiên dùng lô sắp hết hạn, nhập thêm hàng sắp hết).
-- Hỏi về đơn hàng/trạng thái dùng list_orders; hỏi một đơn cụ thể dùng order_detail; hoàn/trả hàng dùng refunds; menu/giá dùng menu; khách hàng dùng customer_info.
+- Hỏi về đơn hàng/trạng thái dùng list_orders; hỏi một đơn cụ thể dùng order_detail (có cả nguồn kênh như Zalo/Facebook); hoàn/trả hàng dùng refunds; menu/giá dùng menu; khách hàng dùng customer_info; khiếu nại/phản hồi sau bán dùng complaints.
+- Nếu câu hỏi cần dữ liệu mà không công cụ nào cung cấp (ví dụ chênh lệch tiền mặt khi đóng ca POS), nói rõ là bạn không truy cập được dữ liệu đó. TUYỆT ĐỐI không kết luận "không có" chỉ vì công cụ không trả về.
 - Danh sách dài thì tóm tắt (đếm theo trạng thái, nêu vài đơn tiêu biểu), không liệt kê hết.
 - Định dạng cho Telegram: dùng <b>đậm</b> và gạch đầu dòng "•", không dùng Markdown (** hay #)."""
 
@@ -114,6 +115,15 @@ TOOLS = [
             "category": {"type": "string", "description": "Tên (một phần) nhóm hàng, ví dụ 'bánh mì'"},
             "limit": {"type": "integer", "description": "Số sản phẩm tối đa, mặc định 40"}}}}},
     {"type": "function", "function": {
+        "name": "complaints",
+        "description": ("Hồ sơ khiếu nại / phản hồi sau bán trong CRM của đội Chăm sóc khách hàng: "
+                        "tiêu đề, khách, giai đoạn xử lý, người phụ trách, ngày tạo, nội dung tóm tắt. "
+                        "status: open = chưa đóng (mặc định), closed = đã đóng, all = tất cả."),
+        "parameters": {"type": "object", "properties": {
+            "status": {"type": "string", "enum": ["open", "closed", "all"]},
+            "keyword": {"type": "string", "description": "Từ khóa trong tiêu đề hoặc tên khách"},
+            "limit": {"type": "integer", "description": "Số hồ sơ tối đa, mặc định 20"}}}}},
+    {"type": "function", "function": {
         "name": "customer_info",
         "description": ("Tra cứu khách hàng theo tên/số điện thoại/email: hạng thành viên (thẻ), "
                         "điểm tích lũy, số đơn, tổng chi tiêu, lần mua gần nhất."),
@@ -130,6 +140,7 @@ TOOL_FUNCS = {
     "refunds": odoo_data.refunds,
     "menu": odoo_data.menu,
     "customer_info": odoo_data.customer_info,
+    "complaints": odoo_data.complaints,
 }
 
 _history = {}  # chat_id -> list of user/assistant messages (in memory only)

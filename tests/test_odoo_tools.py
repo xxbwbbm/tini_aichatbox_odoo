@@ -16,7 +16,10 @@ import odoo_data as od  # noqa: E402
 
 FIELDS = {
     "sale.order": {"name", "state", "partner_id", "date_order", "amount_total", "invoice_status",
-                   "delivery_status"},
+                   "delivery_status", "source_id", "client_order_ref"},
+    "crm.lead": {"name", "partner_id", "stage_id", "user_id", "create_date",
+                 "date_last_stage_update", "description", "team_id"},
+    "crm.team": {"name"},
     "pos.order": {"name", "state", "partner_id", "date_order", "amount_total", "pos_reference",
                   "session_id", "refunded_order_id"},
     "sale.order.line": {"product_id", "product_uom_qty", "qty_delivered", "price_total", "display_type"},
@@ -35,7 +38,17 @@ INSTALLED = set(FIELDS) | {"pos.category", "product.public.category", "res.partn
 DATA = {
     "sale.order": [{"id": 1, "name": "S00012", "state": "sale", "partner_id": [7, "Lan"],
                     "date_order": "2026-12-05 03:00:00", "amount_total": 150000,
-                    "invoice_status": "to invoice", "delivery_status": "pending"}],
+                    "invoice_status": "to invoice", "delivery_status": "pending",
+                    "source_id": [3, "Zalo"], "client_order_ref": "ZL-1112-01"}],
+    "crm.team": [{"id": 1, "name": "Sales"}, {"id": 4, "name": "Chăm sóc khách hàng"}],
+    "crm.lead": [
+        {"id": 2, "name": "Bánh kem bị móp", "partner_id": [7, "Lan"], "stage_id": [9, "Đang xử lý"],
+         "user_id": [2, "Admin"], "create_date": "2026-11-27 05:00:00",
+         "date_last_stage_update": "2026-11-27 06:00:00",
+         "description": "<p>Khách báo bánh   móp, mã đơn S00015</p>"},
+        {"id": 1, "name": "Giao trễ", "partner_id": False, "stage_id": [6, "Đã đóng"],
+         "user_id": False, "create_date": "2026-11-27 04:00:00",
+         "date_last_stage_update": False, "description": False}],
     "pos.order": [{"id": 2, "name": "Shop/0005", "state": "paid", "partner_id": False,
                    "date_order": "2026-12-05 02:00:00", "amount_total": -40000,
                    "pos_reference": "Order 0005", "session_id": [1, "POS/001"],
@@ -145,6 +158,30 @@ class ToolsTest(unittest.TestCase):
         self.assertEqual(names, set(ai_agent.TOOL_FUNCS))
         for n in ("list_orders", "order_detail", "refunds", "menu", "customer_info"):
             self.assertIn(n, names)
+
+
+    def test_order_detail_shows_channel_source(self):
+        sale = next(d for d in od.order_detail("S00012")["found"] if d["kind"] == "sale")
+        self.assertEqual(sale["source"], "Zalo")
+        self.assertEqual(sale["customer_ref"], "ZL-1112-01")
+
+    def test_complaints_open_only(self):
+        r = od.complaints()
+        self.assertEqual(r["team"], "Chăm sóc khách hàng")
+        self.assertEqual(r["total"], 1)
+        c = r["complaints"][0]
+        self.assertEqual(c["stage"], "Đang xử lý")
+        self.assertEqual(c["content"], "Khách báo bánh móp, mã đơn S00015")
+        self.assertEqual(c["created"], "2026-11-27 12:00")
+        domain = next(cl.args[1] for cl in self.sr.call_args_list if cl.args[0] == "crm.lead")
+        self.assertEqual(domain[0], ["team_id", "in", [4]])
+
+    def test_complaints_all_counts_stages(self):
+        r = od.complaints(status="all")
+        self.assertEqual(r["total"], 2)
+        self.assertEqual(r["count_by_stage"], {"Đang xử lý": 1, "Đã đóng": 1})
+        closed = next(c for c in r["complaints"] if c["id"] == 1)
+        self.assertEqual(closed["customer"], "Chưa gắn khách")
 
 
 if __name__ == "__main__":

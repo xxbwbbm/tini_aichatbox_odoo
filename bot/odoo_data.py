@@ -399,7 +399,8 @@ def order_detail(reference):
         head_fields = pick(model, ["name", "state", "partner_id", "product_id", "product_qty",
                                    "date_order", "date_start", "invoice_date", "amount_total",
                                    "pos_reference", "move_type", "payment_state", "invoice_status",
-                                   "delivery_status", "receipt_status", "origin", "invoice_origin"])
+                                   "delivery_status", "receipt_status", "origin", "invoice_origin",
+                                   "source_id", "client_order_ref"])
         for h in odoo.search_read(model, domain, head_fields, limit=3):
             state_kind = "move" if kind == "invoice" else kind
             doc = {"kind": kind, "ref": h["name"],
@@ -409,6 +410,10 @@ def order_detail(reference):
             for f in ("amount_total", "product_qty", "pos_reference", "move_type", "origin", "invoice_origin"):
                 if h.get(f) not in (None, False):
                     doc[f] = h[f]
+            if h.get("source_id"):
+                doc["source"] = m2o(h["source_id"])            # sales channel, e.g. Zalo / Facebook
+            if h.get("client_order_ref"):
+                doc["customer_ref"] = h["client_order_ref"]   # e.g. chat conversation code
             for f, labels in SUB_LABELS.items():
                 if h.get(f):
                     doc[f] = labels.get(h[f], h[f])
@@ -575,3 +580,52 @@ def customer_info(keyword, limit=5):
             "tags": [tags.get(t) for t in (r.get("category_id") or [])],
             "loyalty": points.get(r["id"], []), **stats[r["id"]]}.items() if v not in (None, [])})
     return {"keyword": keyword, "currency": "VND", "customers": customers}
+
+
+COMPLAINT_TEAM_WORDS = ("chăm sóc", "cskh")
+CLOSED_STAGE_WORDS = ("đã đóng", "won", "closed")
+
+
+def _plain(html, size=200):
+    import re
+    text = re.sub(r"<[^>]+>", " ", html or "")
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[:size] + ("…" if len(text) > size else "") if text else None
+
+
+def complaints(status="open", keyword=None, limit=20):
+    """After-sales complaints = CRM records of the customer care team (Chăm sóc khách hàng / CSKH).
+    status: open (not closed) | closed | all."""
+    if not has_model("crm.lead"):
+        return {"complaints": [], "note": "Odoo chưa cài CRM nên không có hồ sơ khiếu nại."}
+    teams = [t for t in odoo.search_read("crm.team", [], ["name"])
+             if any(w in (t["name"] or "").lower() for w in COMPLAINT_TEAM_WORDS)]
+    if not teams:
+        return {"complaints": [], "note": "Không tìm thấy đội Chăm sóc khách hàng trong CRM."}
+    domain = [["team_id", "in", [t["id"] for t in teams]]]
+    if keyword:
+        domain += ["|", ["name", "ilike", keyword], ["partner_id.name", "ilike", keyword]]
+    f = pick("crm.lead", ["name", "partner_id", "stage_id", "user_id", "create_date",
+                          "date_last_stage_update", "description"])
+    rows = odoo.search_read("crm.lead", domain, f, order="create_date desc", limit=200)
+
+    def is_closed(r):
+        return any(w in (m2o(r.get("stage_id")) or "").lower() for w in CLOSED_STAGE_WORDS)
+
+    if status == "open":
+        rows = [r for r in rows if not is_closed(r)]
+    elif status == "closed":
+        rows = [r for r in rows if is_closed(r)]
+    count = {}
+    for r in rows:
+        stage = m2o(r.get("stage_id")) or "Chưa có giai đoạn"
+        count[stage] = count.get(stage, 0) + 1
+    items = [{k: v for k, v in {
+        "id": r["id"], "title": r["name"], "customer": m2o(r.get("partner_id")) or "Chưa gắn khách",
+        "stage": m2o(r.get("stage_id")), "assignee": m2o(r.get("user_id")),
+        "created": local_dt(r.get("create_date")),
+        "stage_changed": local_dt(r.get("date_last_stage_update")),
+        "content": _plain(r.get("description"))}.items() if v not in (None, "")}
+        for r in rows[:min(int(limit or 20), 50)]]
+    return {"team": ", ".join(t["name"] for t in teams), "status": status,
+            "total": len(rows), "count_by_stage": count, "complaints": items}
